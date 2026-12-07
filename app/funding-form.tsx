@@ -23,7 +23,7 @@ export function FundingForm({ account, allocationId }: { account?: string; alloc
     const amount = String(data.get("amount") ?? "");
     const errors = {
       allocationId: validPositiveInteger(selectedAllocationId) ? undefined : "Enter a positive allocation number.",
-      amount: validPositiveInteger(amount, 170141183460469231731687303715884105727n) ? undefined : "Enter a positive whole number of token base units.",
+      amount: validPositiveInteger(amount, BigInt("170141183460469231731687303715884105727")) ? undefined : "Enter a positive whole number of token base units.",
     };
     setFormErrors(errors);
     if (errors.allocationId || errors.amount) return;
