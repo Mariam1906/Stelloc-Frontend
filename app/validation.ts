@@ -3,8 +3,8 @@
  * discriminated transaction request schema.
  */
 const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const maxU64 = 18446744073709551615n;
-const maxI128 = 170141183460469231731687303715884105727n;
+const maxU64 = BigInt("18446744073709551615");
+const maxI128 = BigInt("170141183460469231731687303715884105727");
 
 function decodeBase32(value: string): Uint8Array | undefined {
   let bits = 0, buffer = 0;
