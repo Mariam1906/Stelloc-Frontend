@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { getAllocationEvents, type AuditEvent } from "../../api-client";
+import { validPositiveInteger } from "../../validation";
 
-const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
-type AuditEvent = { eventId: string; eventType: string; ledger: number; ledgerClosedAt: string; transactionHash: string; payload: unknown };
 const statuses = [
   ["Insufficient balance", "The vault rejects payments that exceed the allocation’s actual balance."],
   ["Recipient not allowed", "A recipient must appear on the contract allowlist."],
@@ -24,13 +24,9 @@ export default function AllocationDetailsPage() {
   async function load(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setLoading(true); setEvents(null); setError("");
     try {
-      const response = await fetch(`${apiUrl}/v1/audit/allocations/${encodeURIComponent(id)}`, {
-        headers: { authorization: `Bearer ${token}`, "x-stelloc-organization-id": org }, cache: "no-store",
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error?.message ?? "Could not retrieve audit record.");
-      if (!Array.isArray(body.events)) throw new Error("Backend did not return a valid audit event array.");
-      setEvents((body.events as AuditEvent[]).sort((a, b) => Number(a.ledger) - Number(b.ledger)));
+      if (!validPositiveInteger(id)) throw new Error("Enter a valid allocation number.");
+      const latest = await getAllocationEvents(id, { authorization: { organizationId: org, token } });
+      setEvents(latest.sort((a, b) => Number(a.ledger) - Number(b.ledger)));
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Unable to load allocation."); }
     finally { setLoading(false); }
   }
