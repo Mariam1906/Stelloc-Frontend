@@ -5,7 +5,7 @@ import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { DRAFT_EVENT, DRAFT_KEY, trackAllocation } from "./allocation-registry";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
 import { prepareTransaction } from "./api-client";
-import { validateAllocation } from "./validation";
+import { validateAllocation, type AllocationFields } from "./validation";
 
 type Fields = { allocationId: string; purpose: string; token: string; fundingSource: string; recipients: string; limit: string; approver: string; expiry: string };
 type FieldName = keyof Fields;
@@ -57,7 +57,7 @@ export function AllocationForm({ account, onCreated }: { account?: string; onCre
   }
   function validate(current: number) {
     const invalid = validateAllocation(fields, account);
-    const keys: FieldName[][] = [
+    const keys: (keyof AllocationFields)[][] = [
       ["allocationId", "purpose"],
       ["token", "recipients"],
       ["limit", "approver", "expiry"],
