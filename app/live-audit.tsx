@@ -3,8 +3,9 @@
 import { FormEvent, useState } from "react";
 import { explorerLink } from "./receipts";
 import { matchesRecipient, publicRecord, safeDate, type AuditEvent } from "./audit-utils";
+import { ApiError, getAllocationEvents, getPaymentEvents } from "./api-client";
+import { validPositiveInteger } from "./validation";
 
-const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
 function plainError(status: number) {
   if (status === 401 || status === 403) return "Records cannot be retrieved with these credentials.";
   if (status === 404) return "No accessible records were returned. Check your search details.";
@@ -24,21 +25,21 @@ export function LiveAudit() {
   const visible = (events ?? []).filter((item) => matchesRecipient(item.payload, recipient) && (!from || safeDate(item.ledgerClosedAt) >= from) && (!to || safeDate(item.ledgerClosedAt) <= to));
   async function load(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (!/^\d+$/.test(lookupId) || !token.trim() || !organizationId.trim()) {
+    if (!validPositiveInteger(lookupId) || !token.trim() || !organizationId.trim()) {
       setMessage("Enter a numeric record ID, organisation ID and connection code."); return;
     }
     if (!navigator.onLine) { setMessage("Offline: filters and entered data are preserved. Search when connected."); return; }
     setLoading(true); setMessage("Loading verified indexed records…");
     try {
-      const response = await fetch(`${apiUrl}/v1/audit/${lookupType}/${encodeURIComponent(lookupId)}`, {
-        headers: { authorization: `Bearer ${token}`, "x-stelloc-organization-id": organizationId.trim() }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(plainError(response.status));
-      if (!Array.isArray(body.events)) throw new Error("The server returned an invalid record list. Try again.");
-      setEvents(body.events);
-      setMessage(body.events.length ? "Indexed Testnet events loaded. Recipient details remain masked because this API does not expose verified viewer roles." : "No indexed records found for this ID. Check the number or try again after indexing.");
-    } catch (error) { setEvents(null); setMessage(error instanceof Error ? error.message : "Could not load records."); }
+      const authorization = { organizationId: organizationId.trim(), token };
+      const latest: AuditEvent[] = lookupType === "allocations"
+        ? await getAllocationEvents(lookupId, { authorization })
+        : await getPaymentEvents(lookupId, { authorization });
+      setEvents(latest);
+      setMessage(latest.length
+        ? "Indexed Testnet events loaded. Recipient details remain masked because this API does not expose verified viewer roles."
+        : "No indexed records found for this ID. Check the number or try again after indexing.");
+    } catch (error) { setEvents(null); setMessage(error instanceof ApiError ? plainError(error.status ?? 0) : "Could not load records. Check your network and retry."); }
     finally { setLoading(false); setToken(""); }
   }
   function exportRecords() {

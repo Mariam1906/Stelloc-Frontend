@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { makeStellarAddress } from "../tests/stellar-fixtures.mjs";
 
 const base = process.env.STELLOC_TEST_URL ?? "http://127.0.0.1:3001";
 const widths = [320, 375, 768, 1280];
@@ -42,11 +43,11 @@ try {
   assert.equal(await wizard.getByLabel("Allocation number").inputValue(), "142", "Unsigned allocation number draft did not survive reload");
   assert.equal(await wizard.getByLabel("Purpose label").inputValue(), "Clinic supplies", "Unsigned purpose draft did not survive reload");
   await wizard.getByRole("button", { name: "Continue" }).click();
-  await wizard.getByLabel("Stellar token contract").fill("C" + "A".repeat(55));
-  await wizard.getByLabel("Allowed recipient wallets").fill("G" + "A".repeat(55));
+  await wizard.getByLabel("Stellar token contract").fill(makeStellarAddress(16, 4));
+  await wizard.getByLabel("Allowed recipient wallets").fill(makeStellarAddress(48, 3));
   await wizard.getByRole("button", { name: "Continue" }).click();
   await wizard.getByLabel("Largest single payment (token base units)").fill("300");
-  await wizard.getByLabel("Independent approver wallet").fill("G" + "B".repeat(55));
+  await wizard.getByLabel("Independent approver wallet").fill(makeStellarAddress(48, 2));
   await wizard.getByLabel("Expiry ledger").fill("900000");
   await wizard.getByRole("button", { name: "Continue" }).click();
   assert.ok(await wizard.getByText("4. Review immutable on-chain rules").isVisible(), "Final immutable rule review is missing");

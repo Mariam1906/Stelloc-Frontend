@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { addShortcut, readShortcuts, REGISTRY_EVENT, REGISTRY_KEY, type AllocationShortcut } from "./allocation-registry";
+import { getAllocationEvents, type AuditEvent } from "./api-client";
+import { validPositiveInteger } from "./validation";
 
-const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
-type AuditEvent = { eventId: string; eventType: string; ledger: number; transactionHash: string; ledgerClosedAt: string };
 type PortfolioRow = { shortcut: AllocationShortcut; events: AuditEvent[] };
 const subscribe = (listener: () => void) => {
   window.addEventListener("storage", listener);
@@ -29,7 +29,7 @@ export function Portfolio({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState("");
   function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!addShortcut(newId.trim())) return setNotice("Enter a numeric allocation ID to track.");
+    if (!validPositiveInteger(newId.trim()) || !addShortcut(newId.trim())) return setNotice("Enter a positive numeric allocation ID to track.");
     setNewId(""); setRows(null); setNotice("Allocation ID added locally. Load live records to verify it.");
   }
   async function load(event: FormEvent<HTMLFormElement>) {
@@ -39,18 +39,13 @@ export function Portfolio({ compact = false }: { compact?: boolean }) {
     setLoading(true); setRows(null); setNotice(undefined);
     try {
       const result = await Promise.all(shortcuts.map(async (shortcut) => {
-        const response = await fetch(`${apiUrl}/v1/audit/allocations/${encodeURIComponent(shortcut.id)}`, {
-          headers: { authorization: `Bearer ${token}`, "x-stelloc-organization-id": org.trim() }, cache: "no-store",
-        });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(`Allocation #${shortcut.id}: ${body.error?.message ?? "Unable to retrieve live audit records."}`);
-        if (!Array.isArray(body.events)) throw new Error(`Allocation #${shortcut.id}: backend returned no valid event list.`);
-        return { shortcut, events: body.events as AuditEvent[] };
+        const events = await getAllocationEvents(shortcut.id, { authorization: { organizationId: org.trim(), token } });
+        return { shortcut, events };
       }));
       setRows(result);
       setNotice(result.some((row) => row.events.length) ? "Live indexed events loaded. Values unavailable from the API are not estimated." : "No indexed events exist for the tracked IDs. Check your organisation and indexing status.");
     } catch (reason) { setNotice(reason instanceof Error ? reason.message : "Could not load live allocation records."); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setToken(""); }
   }
   const filtered = (rows ?? []).filter((row) => {
     const state = row.events.some((event) => event.eventType === "AllocationCreated") ? "created" : "unverified";
