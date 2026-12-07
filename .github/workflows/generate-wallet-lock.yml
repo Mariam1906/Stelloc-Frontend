@@ -1,0 +1,24 @@
+name: Generate wallet SDK lockfile (temporary)
+on:
+  push:
+    branches:
+      - feat/issues-27-31-payment-wallet-api-validation
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve wallet SDK and dependency lock
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Emit lockfile in numbered chunks for connector update
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const data = fs.readFileSync('package-lock.json').toString('base64');
+          for (let i = 0; i < data.length; i += 3500) console.log('STELLOC_LOCK_PART:' + (i / 3500) + ':' + data.slice(i, i + 3500));
+          NODE
