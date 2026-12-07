@@ -79,7 +79,7 @@ try {
   await page.getByRole("button", { name: /disconnect/i }).waitFor();
 
   // The upstream workspace now uses dedicated routes and a four-step allocation wizard.
-  await page.getByRole("link", { name: "Create an allocation" }).click();
+  await page.getByRole("link", { name: "Create an allocation", exact: true }).click();
   const wizard = page.locator(".wizard");
   await wizard.getByLabel("Allocation number").fill("1");
   await wizard.getByLabel("Purpose label").fill("Clinic");
