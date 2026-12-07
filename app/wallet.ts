@@ -1,6 +1,7 @@
 "use client";
 
 import { getTransactionStatus, submitTransaction, type SubmissionResult } from "./api-client";
+import * as varial from "@stellar/varial-sdk";
 import { isStellarAddress } from "./validation";
 
 export const TESTNET_PASSPHRASE = "Test SDF Network ; September 2015";
@@ -30,12 +31,24 @@ function getApi(provider: WalletProvider): WalletApi | undefined {
 export function installedWalletProviders(): WalletProvider[] {
   return (["freighter", "varial"] as const).filter((provider) => !!getApi(provider));
 }
-function providerApi(provider: WalletProvider): WalletApi {
-  const api = getApi(provider);
-  if (!api) throw new Error(provider === "freighter"
-    ? "Freighter is not detected. Install or enable Freighter, then refresh this page."
-    : "Varial is not detected. Install or enable an approved Varial wallet, then refresh this page.");
-  return api;
+const sdkApi: WalletApi = {
+  isConnected: () => varial.isConnected(),
+  requestAccess: () => varial.requestAccess(),
+  getAddress: () => varial.getAddress(),
+  getNetwork: () => varial.getNetwork(),
+  signTransaction: (xdr, options) => varial.signTransaction(xdr, options),
+  disconnect: async () => { await varial.disconnect(); },
+};
+async function providerApi(provider: WalletProvider): Promise<WalletApi> {
+  // Installed SDK is the supported integration; injected globals are a fallback
+  // for older wallet versions and local adapter test doubles.
+  const status = await varial.isConnected().catch(() => undefined);
+  if (status?.isConnected) return sdkApi;
+  const legacy = getApi(provider);
+  if (legacy) return legacy;
+  throw new Error(provider === "freighter"
+    ? "Freighter is not connected. Install or unlock the wallet extension, then retry."
+    : "Varial is not connected. Install or unlock an approved wallet, then retry.");
 }
 function message(error?: WalletError): string {
   return error?.message ?? "The wallet request was declined or could not be completed.";
@@ -51,7 +64,7 @@ async function requireTestnet(api: WalletApi) {
 export async function connectWallet(provider: WalletProvider = "freighter"): Promise<string> {
   activeProvider = undefined;
   activeAddress = undefined;
-  const api = providerApi(provider);
+  const api = await providerApi(provider);
   await requireTestnet(api);
   const access = await api.requestAccess();
   if (access.error) throw new Error(message(access.error));
@@ -64,11 +77,14 @@ export async function connectWallet(provider: WalletProvider = "freighter"): Pro
 export function disconnectWallet() {
   const provider = activeProvider;
   activeProvider = undefined; activeAddress = undefined;
-  if (provider) void getApi(provider)?.disconnect?.().catch(() => {});
+  if (provider) {
+    const legacy = getApi(provider);
+    void (legacy?.disconnect ? legacy.disconnect() : varial.disconnect()).catch(() => {});
+  }
 }
 export async function inspectWalletConnection(): Promise<{ address: string; provider: WalletProvider }> {
   if (!activeProvider || !activeAddress) throw new Error("Connect an authorised wallet before continuing.");
-  const api = providerApi(activeProvider);
+  const api = await providerApi(activeProvider);
   await requireTestnet(api);
   if (api.isConnected) {
     const status = await api.isConnected();
@@ -102,7 +118,7 @@ export async function signPreparedTransaction(xdr: string, address: string): Pro
   if (!xdr.trim()) throw new Error("The unsigned transaction was empty.");
   const connection = await inspectWalletConnection();
   if (connection.address !== address) throw new Error("Selected signer differs from the connected account.");
-  const api = providerApi(connection.provider);
+  const api = await providerApi(connection.provider);
   const signed = await api.signTransaction(xdr, { networkPassphrase: TESTNET_PASSPHRASE, address });
   if (signed.error || !signed.signedTxXdr) throw new Error(message(signed.error));
   await inspectWalletConnection();
