@@ -3,10 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { Button, Field, Status } from "./ui";
 import { useLocale } from "./i18n";
+import { addOrganizationMember, grantOrganizationRole } from "./api-client";
+import { isStellarAddress } from "./validation";
 
-const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
 type Role = "requester" | "approver" | "organization_admin";
-const stellarAddressPattern = /^G[A-Z2-7]{55}$/;
 
 export function OrganizationOnboarding() {
   const { t } = useLocale();
@@ -21,7 +21,7 @@ export function OrganizationOnboarding() {
   async function saveMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
-    if (!token.trim() || !organizationId.trim() || !name.trim() || !stellarAddressPattern.test(stellarAddress.trim())) {
+    if (!token.trim() || !organizationId.trim() || !name.trim() || !isStellarAddress(stellarAddress.trim())) {
       setNotice({ key: "teamRequired", error: true }); return;
     }
     const submittedCode = token;
@@ -29,20 +29,12 @@ export function OrganizationOnboarding() {
     setNotice({ key: "teamInitial", error: false });
     let memberAdded = false;
     try {
-      // This is the existing administrator-managed member API, not a self-service invitation exchange.
-      const headers = { "content-type": "application/json", authorization: "Bearer " + submittedCode, "x-stelloc-organization-id": organizationId.trim() };
+      // Calls are typed and validated; access codes are never stored or logged.
+      const authorization = { organizationId: organizationId.trim(), token: submittedCode };
       const memberId = crypto.randomUUID();
-      const member = await fetch(apiUrl + "/v1/organization/members", {
-        method: "POST", headers, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-        body: JSON.stringify({ id: memberId, displayName: name.trim(), stellarAddress: stellarAddress.trim() }),
-      });
-      if (!member.ok) throw new Error("member rejected");
+      await addOrganizationMember({ id: memberId, displayName: name.trim(), stellarAddress: stellarAddress.trim() }, authorization);
       memberAdded = true;
-      const roleResult = await fetch(apiUrl + "/v1/organization/roles", {
-        method: "POST", headers, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-        body: JSON.stringify({ memberId, role }),
-      });
-      if (!roleResult.ok) throw new Error("role rejected");
+      await grantOrganizationRole(memberId, role, authorization);
       setNotice({ key: "teamSuccess", error: false });
       setName(""); setStellarAddress("");
     } catch {
