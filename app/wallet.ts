@@ -24,7 +24,8 @@ let activeProvider: WalletProvider | undefined;
 let activeAddress: string | undefined;
 function getApi(provider: WalletProvider): WalletApi | undefined {
   if (typeof window === "undefined") return undefined;
-  return provider === "freighter" ? window.freighterApi : window.varialApi;
+  // Varial retains the legacy freighterApi global for backwards compatibility.
+  return provider === "freighter" ? window.freighterApi : (window.varialApi ?? window.freighterApi);
 }
 export function installedWalletProviders(): WalletProvider[] {
   return (["freighter", "varial"] as const).filter((provider) => !!getApi(provider));
