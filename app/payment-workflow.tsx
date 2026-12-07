@@ -5,7 +5,7 @@ import { getPaymentEvents, getTransactionStatus, prepareTransaction, type AuditE
 import { RECORD_KEY, rememberPaymentRecord, type PaymentRecord } from "./payment-records";
 import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
-import { validateDecisionNote, validatePayment, validatePaymentId, type PaymentFields } from "./validation";
+import { isStellarAddress, validateDecisionNote, validatePayment, validatePaymentId, type PaymentFields } from "./validation";
 
 type Action = "request-payment" | "approve-payment" | "execute-payment";
 type Mode = "request" | "approval";
@@ -132,8 +132,9 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
         const validation = validateDecisionNote(note);
         setNoteError(validation ?? "");
         if (validation) return;
+        if (!isStellarAddress(requester.trim())) { setNotice("Enter the requester's valid Stellar account address for role comparison."); return; }
         if (!roleConfirmed) { setNotice("Confirm that this is the independent approver's wallet."); return; }
-        if (requester && requester === account) { setNotice("The requester and approver cannot be the same wallet."); return; }
+        if (requester.trim() === account) { setNotice("The requester and approver cannot be the same wallet."); return; }
         if (requestRecord?.requester === account) { setNotice("You cannot approve a payment you requested."); return; }
         if (approved) { setNotice("A confirmed approval has already been indexed."); return; }
       } else if (!approved) {
@@ -190,8 +191,9 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     if (!auditEvents || !requested || auditId !== paymentId) {
       setNotice("Load the confirmed payment request first."); return;
     }
+    if (!isStellarAddress(requester.trim())) { setNotice("Enter a valid requester account before recording a decision."); return; }
     if (!roleConfirmed || !account) { setNotice("Connect and confirm the independent decision-maker wallet."); return; }
-    if (requester === account || requestRecord?.requester === account) { setNotice("The requester cannot be the independent decision-maker."); return; }
+    if (requester.trim() === account || requestRecord?.requester === account) { setNotice("The requester cannot be the independent decision-maker."); return; }
     const saved = rememberPaymentRecord({ paymentId, approver: account, decision: "rejected", note: note.trim(), noteUpdatedAt: new Date().toISOString(), status: "rejected-local" });
     setNotice(saved ? "Rejection and reason saved on this device only. The contract has no rejection action, so the request remains on-chain." : "Local storage unavailable. Rejection was not recorded.");
   }
