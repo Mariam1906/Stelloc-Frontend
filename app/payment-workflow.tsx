@@ -6,6 +6,7 @@ import { RECORD_KEY, rememberPaymentRecord, type PaymentRecord } from "./payment
 import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
 import { isStellarAddress, validateDecisionNote, validatePayment, validatePaymentId, type PaymentFields } from "./validation";
+import { saveReceipt } from "./receipts";
 
 type Action = "request-payment" | "approve-payment" | "execute-payment";
 type Mode = "request" | "approval";
@@ -139,6 +140,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
   async function prepare(action: Action) {
     lastAction.current = action;
     if (!account) { setNotice("Connect the authorised Stellar Testnet wallet first."); return; }
+    if (!navigator.onLine) { setNotice("Offline: your payment details are preserved. Reconnect before preparing."); return; }
     let payload: Parameters<typeof prepareTransaction>[0];
     let items: ReviewItem[];
     if (action === "request-payment") {
@@ -206,6 +208,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     if (!draft || !account) return;
     const submitted = await submitSignedTransaction(await signPreparedTransaction(draft.xdr, account));
     if (submitted.confirmationState === "failed") throw new Error("Testnet rejected this transaction. No action is confirmed.");
+    saveReceipt(submitted, draft.title);
     const record = draft.action === "request-payment"
       ? { allocationId, recipient: fields.recipient.trim(), amount: fields.amount, referenceHex: fields.referenceHex.trim(), requester: account }
       : { paymentId, ...(draft.action === "approve-payment" ? { decision: "approved" as const, note: note.trim(), noteUpdatedAt: new Date().toISOString(), approver: account } : {}) };

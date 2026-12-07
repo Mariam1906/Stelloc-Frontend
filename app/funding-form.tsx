@@ -6,6 +6,7 @@ import { TransactionReview } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
 import { prepareTransaction } from "./api-client";
 import { validPositiveInteger } from "./validation";
+import { saveReceipt } from "./receipts";
 export function FundingForm({ account, allocationId }: { account?: string; allocationId?: string }) {
   const { t } = useLocale();
   const [draft, setDraft] = useState<{ xdr: string; items: { label: string; value: string }[] }>();
@@ -28,6 +29,7 @@ export function FundingForm({ account, allocationId }: { account?: string; alloc
     setFormErrors(errors);
     if (errors.allocationId || errors.amount) return;
     if (!account) return setNotice({ key: "fundingNoWallet", error: true });
+    if (!navigator.onLine) return setNotice({ key: "fundingFail", error: true });
     setPreparing(true); setNotice(undefined);
     try {
       const prepared = await prepareTransaction({
@@ -43,6 +45,7 @@ export function FundingForm({ account, allocationId }: { account?: string; alloc
   async function sign() {
     if (!draft || !account) return;
     const result = await submitSignedTransaction(await signPreparedTransaction(draft.xdr, account));
+    saveReceipt(result, "Fund allocation");
     setNotice({ key: "fundingSubmitted", vars: { hash: result.transactionHash }, error: false });
     restoreFocus.current = true;
     setDraft(undefined);

@@ -6,6 +6,7 @@ import { DRAFT_EVENT, DRAFT_KEY, trackAllocation } from "./allocation-registry";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
 import { prepareTransaction } from "./api-client";
 import { validateAllocation, type AllocationFields } from "./validation";
+import { saveReceipt } from "./receipts";
 
 type Fields = { allocationId: string; purpose: string; token: string; fundingSource: string; recipients: string; limit: string; approver: string; expiry: string };
 type FieldName = keyof Fields;
@@ -90,6 +91,7 @@ export function AllocationForm({ account, onCreated }: { account?: string; onCre
     const error = [0, 1, 2].map(validate).find(Boolean);
     if (error) return setNotice(error);
     if (!account) return setNotice("Connect the owner wallet before preparing an unsigned transaction.");
+    if (!navigator.onLine) return setNotice("Offline: your saved draft is preserved. Reconnect before preparing.");
     setBusy(true); setNotice(undefined);
     try {
       const prepared = await prepareTransaction({
@@ -104,6 +106,7 @@ export function AllocationForm({ account, onCreated }: { account?: string; onCre
   async function sign() {
     if (!prepared || !account) return;
     const result = await submitSignedTransaction(await signPreparedTransaction(prepared.xdr, account));
+    saveReceipt(result, "Create protected allocation");
     if (result.confirmationState === "failed") throw new Error("The Testnet transaction failed. Your draft remains saved so you can inspect the error and retry.");
     try { trackAllocation({ id: fields.allocationId, purpose: fields.purpose.trim(), fundingSource: fields.fundingSource.trim() }); }
     catch { /* Submission succeeded but the browser rejected local shortcut storage. */ }

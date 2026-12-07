@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { WalletButton } from "./wallet-button";
 import { disconnectWallet, watchWalletConnection } from "./wallet";
+import { NetworkStatus } from "./network-status";
+import { NotificationCenter } from "./notification-center";
 
 type WorkspaceState = { account?: string; setAccount: (account?: string) => void };
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
@@ -25,6 +27,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
   function onConnected(address: string) { setWalletWarning(""); setAccount(address); }
   function disconnect() { disconnectWallet(); setAccount(undefined); setWalletWarning(""); }
   return <WorkspaceContext.Provider value={{ account, setAccount }}>
+    <NetworkStatus />
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="app-header">
       <Link className="brand" href="/" aria-label="Stelloc overview">✦ STELLOC <small>purpose-bound money</small></Link>
@@ -36,6 +39,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     </header>
     {walletWarning && <p className="error-note" role="alert">{walletWarning}</p>}
     <main id="main-content" className="app-main">{children}</main>
+    <NotificationCenter />
     <footer className="app-footer">Stelloc · Stellar Testnet only · Wallet signatures required · Never send real funds.</footer>
   </WorkspaceContext.Provider>;
 }

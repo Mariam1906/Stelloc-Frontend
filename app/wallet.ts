@@ -1,6 +1,7 @@
 "use client";
 
 import { getTransactionStatus, submitTransaction, type SubmissionResult } from "./api-client";
+export type { SubmissionResult } from "./api-client";
 import * as varial from "@stellar/varial-sdk";
 import { isStellarAddress } from "./validation";
 
