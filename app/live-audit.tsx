@@ -2,8 +2,8 @@
 import { useState, type FormEvent } from "react";
 import { useLocale } from "./i18n";
 import { Button, Field, Status } from "./ui";
-type AuditEvent = { id?: string; ledger?: number; transactionHash?: string; topic?: string[]; value?: unknown };
-const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
+import { getAllocationEvents, type AuditEvent } from "./api-client";
+import { validPositiveInteger } from "./validation";
 export function LiveAudit() {
   const { t } = useLocale();
   const [allocationId, setAllocationId] = useState("");
@@ -15,20 +15,13 @@ export function LiveAudit() {
   async function load(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (loading) return;
-    if (!/^\d+$/.test(allocationId) || !token.trim() || !organizationId.trim()) {
+    if (!validPositiveInteger(allocationId) || !token.trim() || !organizationId.trim()) {
       setMessageKey("auditRequired"); return;
     }
     const submittedCode = token;
     setLoading(true); setMessageKey("auditFetching");
     try {
-      const response = await fetch(apiUrl + "/v1/audit/allocations/" + encodeURIComponent(allocationId), {
-        headers: { authorization: "Bearer " + submittedCode, "x-stelloc-organization-id": organizationId.trim() },
-        cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-      });
-      // All failures use the same message to prevent leaking membership or record existence.
-      if (!response.ok) throw new Error("lookup");
-      const body = await response.json();
-      const latest = Array.isArray(body.events) ? body.events as AuditEvent[] : [];
+      const latest = await getAllocationEvents(allocationId, { authorization: { organizationId: organizationId.trim(), token: submittedCode } });
       setEvents(latest);
       setMessageKey(latest.length ? "auditLoaded" : "auditEmpty");
     } catch {
@@ -49,7 +42,7 @@ export function LiveAudit() {
       <Button type="submit" disabled={loading} aria-busy={loading}>{loading ? t("auditLoading") : t("auditShow")}</Button>
     </form>
     <Status id="audit-status" error={messageKey === "auditFailed" || messageKey === "auditRequired"}>{t(messageKey)}</Status>
-    {events?.map((item, index) => <article className="audit-event" key={item.id ?? index}>
+    {events?.map((item, index) => <article className="audit-event" key={item.eventId ?? index}>
       <strong>{t("auditLedger")} {item.ledger ?? t("auditPending")}</strong>
       <p>{t("auditTransaction")}: <span>{item.transactionHash ?? t("auditPending")}</span></p>
     </article>)}
