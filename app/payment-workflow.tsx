@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getPaymentEvents, getTransactionStatus, prepareTransaction, type AuditEvent, type SubmissionResult } from "./api-client";
+import { getAllocationEvents, getPaymentEvents, getTransactionStatus, prepareTransaction, type AuditEvent, type SubmissionResult } from "./api-client";
 import { RECORD_KEY, rememberPaymentRecord, type PaymentRecord } from "./payment-records";
 import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
@@ -34,6 +34,18 @@ function eventField(event: AuditEvent | undefined, name: string): string {
   const value = event.payload[name];
   return typeof value === "string" || typeof value === "number" ? String(value) : "Not available in indexed evidence";
 }
+function allocationForPayment(event: AuditEvent | undefined): string | undefined {
+  if (!event) return undefined;
+  const id = event.allocationId || eventField(event, "allocation_id") || eventField(event, "allocationId");
+  return /^[1-9][0-9]*$/.test(id) ? id : undefined;
+}
+function ruleValue(event: AuditEvent | undefined, names: string[]): string {
+  for (const name of names) {
+    const value = eventField(event, name);
+    if (value !== "Not available in indexed evidence") return value;
+  }
+  return "Not available in indexed evidence";
+}
 export function PaymentWorkflow({ account, allocationId, mode = "request" }: { account?: string; allocationId?: string; mode?: Mode }) {
   const [fields, setFields] = useState(emptyFields);
   const [errors, setErrors] = useState<Partial<Record<PaymentErrorKey, string>>>({});
@@ -46,6 +58,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
   const [orgId, setOrgId] = useState("");
   const [auditToken, setAuditToken] = useState("");
   const [auditEvents, setAuditEvents] = useState<AuditEvent[] | null>(null);
+  const [allocationEvents, setAllocationEvents] = useState<AuditEvent[] | null>(null);
   const [auditId, setAuditId] = useState("");
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft>();
@@ -63,6 +76,8 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
   const requested = auditEvents?.find((event) => event.eventType === "PaymentRequested");
   const approved = auditEvents?.some((event) => event.eventType === "PaymentApproved") ?? false;
   const executed = auditEvents?.some((event) => event.eventType === "PaymentExecuted") ?? false;
+  const indexedAllocationId = allocationForPayment(requested);
+  const allocationCreated = allocationEvents?.find((event) => event.eventType === "AllocationCreated" && event.allocationId === indexedAllocationId);
 
   useEffect(() => {
     if (!draft && restoreFocus.current && lastAction.current) {
@@ -95,6 +110,21 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
         ...(orgId.trim() && auditToken.trim() ? { authorization: { organizationId: orgId.trim(), token: auditToken } } : {}),
       });
       setAuditEvents(events); setAuditId(paymentId);
+      const chainRequest = events.find((event) => event.eventType === "PaymentRequested");
+      const indexedId = allocationForPayment(chainRequest);
+      if (indexedId) {
+        try {
+          setAllocationEvents(await getAllocationEvents(indexedId, {
+            signal: controller.signal,
+            ...(orgId.trim() && auditToken.trim() ? { authorization: { organizationId: orgId.trim(), token: auditToken } } : {}),
+          }));
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            setAllocationEvents(null);
+            setNotice("The request was loaded, but allocation rules could not be retrieved: " + displayError(error));
+          }
+        }
+      } else { setAllocationEvents(null); }
       if (!events.some((event) => event.eventType === "PaymentRequested"))
         setNotice("The index has no confirmed request for this payment ID. Do not approve until it is indexed.");
     } catch (error) { if (!controller.signal.aborted) { setAuditEvents(null); setNotice(displayError(error)); } }
@@ -146,7 +176,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
         { label: "Signer / approver wallet", value: account },
         { label: "Requester (user-provided, not independently verified)", value: requester || requestRecord?.requester || "Unavailable" },
         { label: "Payment ID", value: paymentId },
-        { label: "Allocation", value: requested.allocationId ?? "Not indexed" },
+        { label: "Allocation", value: indexedAllocationId ?? "Not indexed" },
         { label: "Recipient", value: eventField(requested, "recipient") },
         { label: "Amount", value: eventField(requested, "amount") },
         { label: "Reason (local note, not on chain)", value: action === "approve-payment" ? note.trim() : "Not applicable" },
@@ -233,7 +263,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     </> : <>
       <h2>Independent payment decision</h2>
       <p className="form-help">Inspect indexed chain events before approving. Contract approval does not transfer tokens. Execution is a separate action. Rejection notes are local-only.</p>
-      <label>Payment ID<input inputMode="numeric" value={paymentId} onChange={(event) => { setPaymentId(event.target.value); setPaymentIdError(""); setAuditEvents(null); setAuditId(""); abortRef.current?.abort(); }} aria-invalid={!!paymentIdError} placeholder="Payment number" /></label>
+      <label>Payment ID<input inputMode="numeric" value={paymentId} onChange={(event) => { setPaymentId(event.target.value); setPaymentIdError(""); setAuditEvents(null); setAllocationEvents(null); setAuditId(""); abortRef.current?.abort(); }} aria-invalid={!!paymentIdError} placeholder="Payment number" /></label>
       {paymentIdError && <small className="error-note" role="alert">{paymentIdError}</small>}
       <label>Organisation ID (if audit access is protected)<input value={orgId} onChange={(event) => setOrgId(event.target.value)} autoComplete="off" /></label>
       <label>One-time audit access code (if required)<input type="password" autoComplete="off" value={auditToken} onChange={(event) => setAuditToken(event.target.value)} /></label>
@@ -249,7 +279,17 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
           <div><dt>Reference</dt><dd>{eventField(requested, "reference")}</dd></div>
           <div><dt>Transaction</dt><dd>{requested.transactionHash}</dd></div>
         </dl>}
-        <p className="form-help">Current allocation rules are not exposed by the backend read API. Contract simulation will independently verify authorisation and expiry before signing.</p>
+        <h3>Allocation rules from indexed creation event</h3>
+        {allocationCreated ? <dl className="rule-list">
+          <div><dt>Allocation</dt><dd>#{indexedAllocationId}</dd></div>
+          <div><dt>Owner</dt><dd>{ruleValue(allocationCreated, ["owner"])}</dd></div>
+          <div><dt>Independent approver</dt><dd>{ruleValue(allocationCreated, ["approver"])}</dd></div>
+          <div><dt>Permitted recipients</dt><dd>{ruleValue(allocationCreated, ["allowed_recipients", "allowedRecipients"])}</dd></div>
+          <div><dt>Per-payment limit (base units)</dt><dd>{ruleValue(allocationCreated, ["per_payment_limit", "perPaymentLimit"])}</dd></div>
+          <div><dt>Expiry ledger</dt><dd>{ruleValue(allocationCreated, ["expires_at_ledger", "expiresAtLedger"])}</dd></div>
+          <div><dt>Token contract</dt><dd>{ruleValue(allocationCreated, ["token"])}</dd></div>
+        </dl> : <p className="form-help">Allocation rules are not available in indexed events. Do not infer recipient, limit or expiry from locally saved labels.</p>}
+        <p className="form-help">These are historical indexed rules, not a live contract-state query. Backend contract simulation independently verifies current authorisation and expiry before signing.</p>
       </div>}
       <label>Requester wallet (provided by requester; not independently verified)<input placeholder="G…" value={requester} onChange={(event) => setRequester(event.target.value)} spellCheck={false} /></label>
       <p className="form-help">Your connected signer: {account ?? "No wallet connected"}. The contract enforces an independent approver.</p>
