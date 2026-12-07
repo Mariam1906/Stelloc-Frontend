@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
+import { makeStellarAddress } from "../tests/stellar-fixtures.mjs";
 
 const baseUrl = "http://127.0.0.1:3100";
 const server = spawn("npm", ["run", "start", "--", "-p", "3100"], {
@@ -23,15 +24,16 @@ let browser;
 try {
   await ready();
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
-  await page.addInitScript(() => {
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const page = await context.newPage();
+  await page.addInitScript((walletAddress) => {
     window.freighterApi = {
       isConnected: async () => ({ isConnected: true }),
-      requestAccess: async () => ({ address: "G" + "A".repeat(55) }),
+      requestAccess: async () => ({ address: walletAddress }),
       getNetwork: async () => ({ networkPassphrase: "Test SDF Network ; September 2015" }),
       signTransaction: async () => ({ signedTxXdr: "SIGNED_MOCK_XDR" }),
     };
-  });
+  }, makeStellarAddress(48, 1));
   const cors = {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "POST, OPTIONS",
@@ -39,7 +41,7 @@ try {
   };
   await page.route("**/v1/vault/transactions", route => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 204, headers: cors })
-    : route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ transactionXdr: "MOCK_XDR" }) }));
+    : route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ action: JSON.parse(route.request().postData() ?? "{}").action, contractId: makeStellarAddress(16, 6), transactionXdr: "MOCK_XDR" }) }));
   await page.route("**/v1/organization/members", route => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 204, headers: cors })
     : route.fulfill({ status: 403, contentType: "application/json", headers: cors,
@@ -61,7 +63,7 @@ try {
   await page.getByRole("combobox", { name: /language/i }).selectOption("en");
 
   const team = page.locator(".onboard");
-  const adminAddress = "G" + "A".repeat(55);
+  const adminAddress = makeStellarAddress(48, 1);
   await team.getByLabel("Organisation connection code").fill("SECRET_EXAMPLE");
   await team.getByLabel("Organisation ID").fill("private-org");
   await team.getByLabel("Person’s name").fill("Demo Member");
@@ -82,11 +84,11 @@ try {
   await wizard.getByLabel("Allocation number").fill("1");
   await wizard.getByLabel("Purpose label").fill("Clinic");
   await wizard.getByRole("button", { name: "Continue" }).click();
-  await wizard.getByLabel("Stellar token contract").fill("C" + "A".repeat(55));
-  await wizard.getByLabel("Allowed recipient wallets").fill("G" + "C".repeat(55));
+  await wizard.getByLabel("Stellar token contract").fill(makeStellarAddress(16, 4));
+  await wizard.getByLabel("Allowed recipient wallets").fill(makeStellarAddress(48, 3));
   await wizard.getByRole("button", { name: "Continue" }).click();
   await wizard.getByLabel("Largest single payment (token base units)").fill("50");
-  await wizard.getByLabel("Independent approver wallet").fill("G" + "B".repeat(55));
+  await wizard.getByLabel("Independent approver wallet").fill(makeStellarAddress(48, 2));
   await wizard.getByLabel("Expiry ledger").fill("999999");
   await wizard.getByRole("button", { name: "Continue" }).click();
   const prepareAllocation = wizard.getByRole("button", { name: "Prepare wallet transaction" });
@@ -113,10 +115,10 @@ try {
 
   await page.getByRole("link", { name: "Payments", exact: true }).click();
   await page.locator(".workspace-page > label input").fill("1");
-  await page.getByLabel("Allowed recipient wallet").fill("G" + "C".repeat(55));
-  await page.getByLabel("Amount (base units)").fill("10");
-  await page.getByLabel("Payment reference (64 hex characters)").fill("a".repeat(64));
-  const requestPayment = page.getByRole("button", { name: "Review payment request" });
+  await page.getByLabel("Allowed recipient account").fill("G" + "C".repeat(55));
+  await page.getByLabel("Amount (token base units)").fill("10");
+  await page.getByLabel("Evidence reference (64 hexadecimal characters)").fill("a".repeat(64));
+  const requestPayment = page.getByRole("button", { name: "Check rules and review request" });
   await requestPayment.focus();
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor();
@@ -124,15 +126,13 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await requestPayment.evaluate(el => el === document.activeElement), true, "payment focus must return");
 
+  // The approval screen must load independently verified request evidence
+  // before the user can reach a wallet review. No synthetic approval is signed.
   await page.getByRole("link", { name: "Approvals", exact: true }).click();
   await page.getByLabel("Payment ID").fill("1");
-  const reviewApproval = page.getByRole("button", { name: "Review approval" });
-  await reviewApproval.focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("dialog").waitFor();
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
-  assert.equal(await reviewApproval.evaluate(el => el === document.activeElement), true, "approval focus must return");
+  const reviewApproval = page.getByRole("button", { name: "Review approval (no transfer)" });
+  await reviewApproval.click();
+  assert.equal(await page.getByRole("dialog").count(), 0, "Unverified approval must not open wallet review");
   console.log("Route-aware bilingual WCAG, organisation privacy, keyboard and transaction-review smoke checks passed.");
 } finally {
   if (browser) await browser.close();
