@@ -32,7 +32,12 @@ const isObject = (value: unknown): value is Record<string, unknown> => value !==
 function eventField(event: AuditEvent | undefined, name: string): string {
   if (!event || !isObject(event.payload)) return "Not available in indexed evidence";
   const value = event.payload[name];
-  return typeof value === "string" || typeof value === "number" ? String(value) : "Not available in indexed evidence";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    const items = value.filter((item): item is string | number => typeof item === "string" || typeof item === "number");
+    return items.length === value.length && items.length ? items.join(", ") : "Not available in indexed evidence";
+  }
+  return "Not available in indexed evidence";
 }
 function allocationForPayment(event: AuditEvent | undefined): string | undefined {
   if (!event) return undefined;
