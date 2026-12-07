@@ -23,6 +23,7 @@ async function bounded(label, work, timeoutMs = 20000) {
 }
 const server = spawn("npm", ["run", "start", "--", "-p", "3100"], {
   stdio: ["ignore", "pipe", "pipe"],
+  detached: process.platform !== "win32",
   env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
 });
 let output = "";
@@ -159,5 +160,13 @@ try {
   console.log("Route-aware bilingual WCAG, organisation privacy, keyboard and transaction-review smoke checks passed.");
 } finally {
   if (browser) await browser.close();
-  server.kill("SIGTERM");
+  // npm spawns Next as a subprocess. Stop the whole process group so a failed
+  // browser assertion cannot leave a server running and hold CI open.
+  if (process.platform !== "win32" && server.pid) {
+    try { process.kill(-server.pid, "SIGTERM"); } catch {}
+  } else {
+    server.kill("SIGTERM");
+  }
+  server.stdout.destroy();
+  server.stderr.destroy();
 }
