@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getPaymentEvents, getTransactionStatus, prepareTransaction, type AuditEvent, type SubmissionResult } from "./api-client";
-import { readPaymentRecords, rememberPaymentRecord, type PaymentRecord } from "./payment-records";
+import { RECORD_KEY, rememberPaymentRecord, type PaymentRecord } from "./payment-records";
 import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
 import { validateDecisionNote, validatePayment, validatePaymentId, type PaymentFields } from "./validation";
@@ -12,8 +12,22 @@ type Mode = "request" | "approval";
 type Draft = { xdr: string; title: string; items: ReviewItem[]; action: Action };
 type PaymentErrorKey = keyof PaymentFields;
 const emptyFields = { recipient: "", amount: "", referenceHex: "" };
-type SavedReceipt = { hash: string; confirmationState: SubmissionResult["confirmationState"] };
+type SavedReceipt = { hash: string; confirmationState: SubmissionResult["confirmationState"]; account?: string };
 const displayError = (error: unknown) => error instanceof Error ? error.message : "The request could not be completed.";
+
+const subscribeRecords = (listener: () => void) => {
+  window.addEventListener("stelloc:payment-records-updated", listener);
+  window.addEventListener("storage", listener);
+  return () => { window.removeEventListener("stelloc:payment-records-updated", listener); window.removeEventListener("storage", listener); };
+};
+const recordSnapshot = () => { try { return localStorage.getItem(RECORD_KEY) ?? "[]"; } catch { return "[]"; } };
+const recordServerSnapshot = () => "[]";
+function parseRecords(raw: string): PaymentRecord[] {
+  try {
+    const rows: unknown = JSON.parse(raw);
+    return Array.isArray(rows) ? rows.filter((row): row is PaymentRecord => row !== null && typeof row === "object" && typeof row.updatedAt === "string") : [];
+  } catch { return []; }
+}
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
 function eventField(event: AuditEvent | undefined, name: string): string {
   if (!event || !isObject(event.payload)) return "Not available in indexed evidence";
@@ -36,26 +50,20 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft>();
   const [busy, setBusy] = useState(false);
-  const [records, setRecords] = useState<PaymentRecord[]>([]);
+  const rawRecords = useSyncExternalStore(subscribeRecords, recordSnapshot, recordServerSnapshot);
+  const records = useMemo(() => parseRecords(rawRecords), [rawRecords]);
   const [receipt, setReceipt] = useState<SavedReceipt>();
   const lastAction = useRef<Action | null>(null);
   const restoreFocus = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
-  const requestRecord = useMemo(() => readPaymentRecords().find((record) => record.paymentId === paymentId && !!paymentId), [records, paymentId]);
+  const requestRecord = records.find((record) => record.paymentId === paymentId && !!paymentId);
+  const previousReceipt = records.find((record) => record.requester === account && !!record.hash && !!record.confirmationState);
+  const visibleReceipt: SavedReceipt | undefined = receipt?.account === account ? receipt :
+    previousReceipt?.hash && previousReceipt.confirmationState ? { hash: previousReceipt.hash, confirmationState: previousReceipt.confirmationState, account } : undefined;
   const requested = auditEvents?.find((event) => event.eventType === "PaymentRequested");
   const approved = auditEvents?.some((event) => event.eventType === "PaymentApproved") ?? false;
   const executed = auditEvents?.some((event) => event.eventType === "PaymentExecuted") ?? false;
 
-  useEffect(() => {
-    const load = () => setRecords(readPaymentRecords());
-    load();
-    window.addEventListener("stelloc:payment-records-updated", load);
-    window.addEventListener("storage", load);
-    return () => {
-      window.removeEventListener("stelloc:payment-records-updated", load);
-      window.removeEventListener("storage", load);
-    };
-  }, []);
   useEffect(() => {
     if (!draft && restoreFocus.current && lastAction.current) {
       document.querySelector<HTMLButtonElement>('[data-review-action="' + lastAction.current + '"]')?.focus();
@@ -63,11 +71,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     }
   }, [draft]);
   useEffect(() => () => abortRef.current?.abort(), []);
-  useEffect(() => { setAuditEvents(null); setAuditId(""); abortRef.current?.abort(); }, [paymentId]);
-  useEffect(() => {
-    const previous = readPaymentRecords().find((record) => record.requester === account && !!record.hash);
-    if (previous?.hash && previous.confirmationState) setReceipt({ hash: previous.hash, confirmationState: previous.confirmationState });
-  }, [account]);
+
 
   function setField(key: keyof typeof emptyFields, value: string) {
     setFields((current) => ({ ...current, [key]: value }));
@@ -170,7 +174,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
       ? { allocationId, recipient: fields.recipient.trim(), amount: fields.amount, referenceHex: fields.referenceHex.trim(), requester: account }
       : { paymentId, ...(draft.action === "approve-payment" ? { decision: "approved" as const, note: note.trim(), noteUpdatedAt: new Date().toISOString(), approver: account } : {}) };
     const saved = rememberPaymentRecord({ ...record, hash: submitted.transactionHash, confirmationState: submitted.confirmationState, status: submitted.confirmationState === "success" ? "confirmed" : "submitted" });
-    setReceipt({ hash: submitted.transactionHash, confirmationState: submitted.confirmationState });
+    setReceipt({ hash: submitted.transactionHash, confirmationState: submitted.confirmationState, account });
     setNotice("Submitted on Testnet (" + submitted.confirmationState + "). " + (draft.action === "approve-payment" ? "Approval does not move funds. " : "") +
       "Hash: " + submitted.transactionHash + ". " + (saved ? "Saved on this device." : "This browser could not save the receipt.") +
       " Verify confirmation before relying on it.");
@@ -197,7 +201,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     try {
       const updated = await getTransactionStatus(hash);
       rememberPaymentRecord({ hash, confirmationState: updated.confirmationState, status: updated.confirmationState === "success" ? "confirmed" : updated.confirmationState === "failed" ? "failed" : "submitted" });
-      setReceipt({ hash, confirmationState: updated.confirmationState });
+      setReceipt({ hash, confirmationState: updated.confirmationState, account });
       setNotice("Updated Testnet receipt: " + updated.confirmationState + ". Audit indexing may follow settlement.");
     } catch (reason) { setNotice(displayError(reason)); }
     finally { setBusy(false); }
@@ -217,7 +221,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
       <label>Evidence reference (64 hexadecimal characters)<input value={fields.referenceHex} onChange={(event) => setField("referenceHex", event.target.value)} spellCheck={false} aria-invalid={!!errors.referenceHex} /></label>
       {errors.referenceHex && <small className="error-note" role="alert">{errors.referenceHex}</small>}
       <div className="workflow-actions"><button type="button" disabled={busy} data-review-action="request-payment" onClick={() => void prepare("request-payment")}>{busy ? "Checking contract rules…" : "Check rules and review request"}</button></div>
-      {receipt && <div className="status-note" role="status"><strong>Last request:</strong> {receipt.confirmationState} · {receipt.hash}<button type="button" disabled={busy} className="secondary" onClick={() => void refreshReceipt(receipt.hash)}>Refresh status</button></div>}
+      {visibleReceipt && <div className="status-note" role="status"><strong>Last request:</strong> {visibleReceipt.confirmationState} · {visibleReceipt.hash}<button type="button" disabled={busy} className="secondary" onClick={() => void refreshReceipt(visibleReceipt.hash)}>Refresh status</button></div>}
       <h3>Saved requests on this device</h3>
       {records.filter((record) => record.requester === account && !!account).slice(0, 5).map((record) =>
         <div key={record.hash ?? record.updatedAt} className="status-note">
@@ -227,7 +231,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     </> : <>
       <h2>Independent payment decision</h2>
       <p className="form-help">Inspect indexed chain events before approving. Contract approval does not transfer tokens. Execution is a separate action. Rejection notes are local-only.</p>
-      <label>Payment ID<input inputMode="numeric" value={paymentId} onChange={(event) => { setPaymentId(event.target.value); setPaymentIdError(""); }} aria-invalid={!!paymentIdError} placeholder="Payment number" /></label>
+      <label>Payment ID<input inputMode="numeric" value={paymentId} onChange={(event) => { setPaymentId(event.target.value); setPaymentIdError(""); setAuditEvents(null); setAuditId(""); abortRef.current?.abort(); }} aria-invalid={!!paymentIdError} placeholder="Payment number" /></label>
       {paymentIdError && <small className="error-note" role="alert">{paymentIdError}</small>}
       <label>Organisation ID (if audit access is protected)<input value={orgId} onChange={(event) => setOrgId(event.target.value)} autoComplete="off" /></label>
       <label>One-time audit access code (if required)<input type="password" autoComplete="off" value={auditToken} onChange={(event) => setAuditToken(event.target.value)} /></label>
@@ -256,7 +260,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
         <button className="secondary" type="button" disabled={busy} data-review-action="execute-payment" onClick={() => void prepare("execute-payment")}>Review separate execution</button>
       </div>
       {requestRecord?.decision && <p className="status-note">Local decision: {requestRecord.decision} · {requestRecord.note ?? "No note"}. This record is not a contract decision.</p>}
-      {receipt && <p className="status-note">Last submission: {receipt.confirmationState} · {receipt.hash} <button className="secondary" type="button" disabled={busy} onClick={() => void refreshReceipt(receipt.hash)}>Refresh status</button></p>}
+      {visibleReceipt && <p className="status-note">Last submission: {visibleReceipt.confirmationState} · {visibleReceipt.hash} <button className="secondary" type="button" disabled={busy} onClick={() => void refreshReceipt(visibleReceipt.hash)}>Refresh status</button></p>}
     </>}
     {notice && <p className="status-note" role="status">{notice}</p>}
   </section>;
