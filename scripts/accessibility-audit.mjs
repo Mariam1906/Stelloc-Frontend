@@ -5,6 +5,22 @@ import AxeBuilder from "@axe-core/playwright";
 import { makeStellarAddress } from "../tests/stellar-fixtures.mjs";
 
 const baseUrl = "http://127.0.0.1:3100";
+async function bounded(label, work, timeoutMs = 20000) {
+  console.log("[a11y] starting " + label);
+  let timer;
+  try {
+    const result = await Promise.race([
+      Promise.resolve().then(work),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + " exceeded " + timeoutMs + "ms")), timeoutMs);
+      }),
+    ]);
+    console.log("[a11y] passed " + label);
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const server = spawn("npm", ["run", "start", "--", "-p", "3100"], {
   stdio: ["ignore", "pipe", "pipe"],
   env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
@@ -26,6 +42,8 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   const page = await context.newPage();
+  page.setDefaultTimeout(12000);
+  page.setDefaultNavigationTimeout(20000);
   await page.addInitScript((walletAddress) => {
     window.freighterApi = {
       isConnected: async () => ({ isConnected: true }),
@@ -56,7 +74,7 @@ try {
   for (const locale of ["en", "pcm"]) {
     await page.getByRole("combobox", { name: /language/i }).selectOption(locale);
     assert.equal(await page.locator("html").getAttribute("lang"), locale);
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    const results = await bounded("axe " + locale, () => new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze(), 30000);
     const violations = results.violations.map(v => v.id + ": " + v.nodes.map(n => n.target.join(" ")).join(", ")).join("\n");
     assert.equal(results.violations.length, 0, locale + " WCAG violations:\n" + violations);
   }
@@ -74,10 +92,12 @@ try {
   assert.equal(await team.getByLabel("Organisation connection code").inputValue(), "");
   assert.equal((await page.locator("body").innerText()).includes("PRIVATE_ORGANISATION_MEMBER_FOUND"), false);
 
+  console.log("[a11y] team privacy checks passed");
   await page.getByRole("button", { name: "Connect wallet" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: /disconnect/i }).waitFor();
 
+  console.log("[a11y] wallet connection passed");
   // The upstream workspace now uses dedicated routes and a four-step allocation wizard.
   await page.getByRole("link", { name: "Create an allocation", exact: true }).click();
   const wizard = page.locator(".wizard");
@@ -101,6 +121,7 @@ try {
   await dialog.waitFor({ state: "hidden" });
   assert.equal(await prepareAllocation.evaluate(el => el === document.activeElement), true, "allocation focus must return to trigger");
 
+  console.log("[a11y] allocation review passed");
   await page.getByRole("link", { name: "Funding", exact: true }).click();
   const funding = page.getByRole("form", { name: "Fund an allocation" });
   await funding.getByLabel("Allocation ID").fill("1");
@@ -113,6 +134,7 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await reviewFunding.evaluate(el => el === document.activeElement), true, "funding focus must return");
 
+  console.log("[a11y] funding review passed");
   await page.getByRole("link", { name: "Payments", exact: true }).click();
   await page.locator(".workspace-page > label input").fill("1");
   await page.getByLabel("Allowed recipient account").fill(makeStellarAddress(48, 3));
@@ -126,6 +148,7 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(await requestPayment.evaluate(el => el === document.activeElement), true, "payment focus must return");
 
+  console.log("[a11y] payment review passed");
   // The approval screen must load independently verified request evidence
   // before the user can reach a wallet review. No synthetic approval is signed.
   await page.getByRole("link", { name: "Approvals", exact: true }).click();
