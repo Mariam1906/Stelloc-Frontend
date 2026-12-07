@@ -149,3 +149,13 @@ button:disabled { opacity: .7; cursor: not-allowed; }
 
 /* Workflow status and audit controls */
 .offline-banner{padding:.85rem 5vw;background:#fff2d6;border-bottom:3px solid #a44;color:#3c250d;font-weight:700}.filter-panel{display:grid;gap:.85rem;padding:1rem;margin-block:1rem;border:1px solid var(--line);background:#fff}.notification-list{list-style:none;padding:0}.notification-list li{margin-block:.6rem;padding:.8rem;border-left:4px solid var(--line);background:#fff}.notification-list li.unread{border-left-color:var(--rust)}.receipt,.audit-event{overflow-wrap:anywhere}.notifications{padding:2rem 5vw;border-top:1px solid var(--line)}.notifications small{font-size:.7em}.app-nav{flex-wrap:wrap}
+
+/* Public trust pages and contextual help */
+.app-footer nav{display:flex;flex-wrap:wrap;gap:.75rem 1.3rem;margin-top:.65rem}
+.app-footer nav a{text-underline-offset:.2rem}
+.help-topics{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 1.5rem}
+.help-topics a,.help-shortcut{display:inline-flex;align-items:center;min-height:44px;padding:.4rem .65rem;border:1px solid var(--line);background:var(--surface);text-decoration:underline;text-underline-offset:.2rem;font-weight:700}
+.help-card{margin:1rem 0;scroll-margin-top:1rem}
+.help-card h2{margin-top:0}
+.privacy-toggle{display:flex!important;align-items:center;gap:.7rem}
+.privacy-toggle input{width:1.35rem;min-height:1.35rem;flex-shrink:0}

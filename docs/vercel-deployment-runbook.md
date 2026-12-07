@@ -1,28 +1,32 @@
-# Vercel deployment and rollback runbook
+# Vercel environment isolation and rollback runbook
 
-## Before connecting Vercel
+## Environment matrix
+| Environment | VERCEL_ENV | NEXT_PUBLIC_APP_STAGE | BACKEND | Network |
+|---|---|---|---|---|
+| Local | unset | development | localhost:3000 allowed | testnet |
+| Preview | preview | preview | isolated HTTPS preview backend | testnet |
+| Staging preview | preview | staging | isolated HTTPS staging backend | testnet |
+| Production | production | production | approved HTTPS production backend | testnet |
 
-1. Confirm the backend has a public HTTPS URL, its CORS allowlist contains the preview and production frontend origins, and its `/ready` endpoint succeeds.
-2. Create the Vercel project from this repository. Set the production branch to `main`; preview deployments should be created from pull requests.
-3. Add `NEXT_PUBLIC_BACKEND_URL` in Vercel for Preview and Production. It must be the HTTPS backend URL without a secret, token, or private key. The value is intentionally visible in browser code.
-4. Do **not** add organisation connection codes, treasury keys, database URLs, bearer tokens, or wallet secrets to Vercel environment variables with the `NEXT_PUBLIC_` prefix.
+Set `NEXT_PUBLIC_BACKEND_URL` to a stage-specific **origin only**, not a path. For Preview and Staging, `STELLOC_PRODUCTION_BACKEND_URL` should contain the approved production backend origin (server-only) so the validator refuses accidental reuse. Production requires an exact match. Store no secrets in `NEXT_PUBLIC_*` and never deploy Mainnet contracts. Set `NEXT_PUBLIC_STELLAR_NETWORK=testnet` explicitly for all deployed stages.
 
-## Preview check
+Run `npm run validate:env` before build. Invalid/missing public URLs, HTTP in deployed stages, wrong network, local backend on Vercel, or Preview configured as production fail the build. Isolation by hostname naming is a secondary check; maintainers MUST use separate backend credentials and database environments; a frontend build cannot guarantee database isolation.
 
-1. Open the Vercel preview URL over HTTPS and confirm the browser has no mixed-content or CSP errors.
-2. Connect a Testnet wallet, prepare (but do not sign) a protected allocation, and verify the review names Stellar Testnet.
-3. Use an invalid organisation connection code in the live-record lookup. Confirm the error is understandable and no connection code is stored after a page refresh.
-4. Confirm the backend accepts the preview origin. If it does not, update the backend CORS allowlist before production promotion.
+## Preview verification
+1. Configure backend CORS for the preview frontend origin and confirm the backend's `/ready` response independently.
+2. Build Preview and inspect generated `Content-Security-Policy` connect-src; ensure it lists only the preview backend origin.
+3. Load the Vercel preview HTTPS URL, check /status, /help, /privacy and /support, then sign **no** real transactions.
+4. Validate simulated Testnet flows with separate owner and approver accounts. Save preview URL, commit, Actions run, timestamp and acceptance evidence.
 
 ## Production promotion
+Maintainers must enable protected main checks, require reviewer approval, verify release-evidence artifact, run deployed preview smoke, and confirm the approved production backend URL before promoting. Mainnet must remain disabled. Record the Vercel deployment ID and approvals.
 
-1. Confirm CI is green and preview checks pass. Attach the preview URL and Testnet evidence to the release issue.
-2. Promote the approved `main` deployment in Vercel, then attach the custom production domain.
-3. Repeat the preview check against the production URL. Verify `Content-Security-Policy` permits only the configured backend origin in `connect-src`.
+## Rollback and incident response
+1. Disable promotion; publish an incident update in the static /status page and redeploy it if required.
+2. In Vercel, promote the last known-good immutable deployment; do not silently rebuild unreviewed code.
+3. Restore prior backend origin/CORS settings if changed; check stage-specific environment variables before redeploying.
+4. Re-run deployed URL smoke `DEPLOYMENT_URL=https://<preview-deployment>.vercel.app npm run test:deployment`.
+5. Verify browser page loads, wallet errors, production backend isolation, and no live transaction signing.
+6. Record incident owner, UTC time, affected deployment ID, rollback ID, test evidence and follow-up issue.
 
-## Rollback
-
-1. In Vercel, promote the last known-good deployment to production. Do not rebuild it.
-2. If the backend endpoint changed, restore its prior CORS allowlist and `NEXT_PUBLIC_BACKEND_URL`, then redeploy that known-good frontend version.
-3. Confirm the production URL loads, wallet connection errors are understandable, and no transaction is signed as part of the rollback check.
-4. Record the deployment URL, time, cause, owner, and follow-up issue.
+The static status page supports incident communication with a code commit/deployment even when the backend is down. It does not provide a live monitoring or incident editing service.

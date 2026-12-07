@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { connectWallet, type WalletProvider } from "./wallet";
 import { Button, Status } from "./ui";
+import { HelpShortcut } from "./help-shortcut";
+import { trackProductEvent } from "./analytics";
 
 export function WalletButton({ onConnected }: { onConnected(address: string): void }) {
   const [provider, setProvider] = useState<WalletProvider>("freighter");
@@ -9,6 +11,7 @@ export function WalletButton({ onConnected }: { onConnected(address: string): vo
   const [error, setError] = useState("");
   async function connect() {
     if (busy) return;
+    trackProductEvent("wallet_connect_clicked");
     setBusy(true); setError("");
     try { onConnected(await connectWallet(provider)); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Could not connect wallet."); }
@@ -21,6 +24,6 @@ export function WalletButton({ onConnected }: { onConnected(address: string): vo
       <option value="varial">Varial</option>
     </select></label>
     <Button className="wallet" onClick={connect} disabled={busy} aria-busy={busy}>{busy ? "Connecting…" : "Connect wallet"}</Button>
-    {error && <div className="error-note"><Status error>{error}</Status><Button variant="secondary" onClick={connect} disabled={busy}>Retry connection</Button></div>}
+    {error && <div className="error-note"><Status error>{error}</Status><Button variant="secondary" onClick={connect} disabled={busy}>Retry connection</Button><HelpShortcut topic="wallet-errors" label="How to fix wallet errors" /></div>}
   </div>;
 }

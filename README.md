@@ -137,3 +137,11 @@ Maintained by [Stellocation](https://github.com/Stellocation).
 The multi-step creation wizard stores unsigned form progress in browser storage, reviews the actual contract rule fields, and requires the connected wallet before submission. Payment requests and independent approval are on separate pages. Browser CI exercises 320, 375, 768 and 1280px route layouts alongside lint, build and local-registry tests.
 
 **Important:** The backend currently provides allocation-specific indexed audit events but no authenticated portfolio-list or live allocation-state/read endpoint. The portfolio only displays genuine queried events; protected balances, available spending, upcoming expiries, pending approvals and full on-chain rules are intentionally marked unavailable. Purpose and funding-source labels exist locally and are not contract-enforced restrictions. Issues #25 and #26 require backend read endpoints before their acceptance criteria can be considered met. See [allocation lifecycle implementation notes](docs/allocation-lifecycle.md) for exact API requirements and verification guidance.
+
+## Trust, privacy and release readiness
+- [Help and examples](/help) explain allocations, allowed recipients, independent approvers, Testnet and connection problems without requiring a login.
+- [Privacy](/privacy) includes explicit opt-in, reversible feature-use events. The endpoint currently drops valid allowlisted events without storage or forwarding; no metrics dashboard is claimed.
+- [Status](/status), [Terms](/terms), and [Support and private security reporting](/support) are public routes.
+- [Event schema](docs/analytics-event-schema.md) defines the strictly allowlisted analytics protocol.
+- [Deployment stage isolation](docs/vercel-deployment-runbook.md) validates preview/staging/production settings.
+- [Release quality gate](docs/release-quality-gate.md) details CI verification, reviewer evidence, known limitations and required maintainer branch protection.

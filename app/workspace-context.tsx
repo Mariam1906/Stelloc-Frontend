@@ -7,6 +7,7 @@ import { WalletButton } from "./wallet-button";
 import { disconnectWallet, watchWalletConnection } from "./wallet";
 import { NetworkStatus } from "./network-status";
 import { NotificationCenter } from "./notification-center";
+import { HelpShortcut } from "./help-shortcut";
 
 type WorkspaceState = { account?: string; setAccount: (account?: string) => void };
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
@@ -15,6 +16,7 @@ const destinations = [
   { href: "/allocations/new", label: "Create" }, { href: "/funding", label: "Funding" },
   { href: "/payments", label: "Payments" }, { href: "/approvals", label: "Approvals" },
   { href: "/records", label: "Records" }, { href: "/team", label: "Team" },
+  { href: "/help", label: "Help" },
 ];
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<string>();
@@ -37,10 +39,12 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <div><span className="network-note">Stellar Testnet · connected</span><button type="button" className="secondary" onClick={disconnect} title="Disconnect account from this workspace">Disconnect · {account.slice(0, 5)}…{account.slice(-4)}</button></div> :
         <WalletButton onConnected={onConnected} />}</div>
     </header>
-    {walletWarning && <p className="error-note" role="alert">{walletWarning}</p>}
+    {walletWarning && <p className="error-note" role="alert">{walletWarning} <HelpShortcut topic="wallet-errors" label="Wallet troubleshooting" /></p>}
     <main id="main-content" className="app-main">{children}</main>
     <NotificationCenter />
-    <footer className="app-footer">Stelloc · Stellar Testnet only · Wallet signatures required · Never send real funds.</footer>
+    <footer className="app-footer">Stelloc · Stellar Testnet only · Wallet signatures required · Never send real funds.
+      <nav aria-label="Public information"><Link href="/status">Status</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/support">Support and security</Link><Link href="/help">Help</Link></nav>
+    </footer>
   </WorkspaceContext.Provider>;
 }
 export function useWorkspace() {
