@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TransactionReview, type ReviewItem } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
+import { saveReceipt } from "./receipts";
 
 const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
 type Action = "request-payment" | "approve-payment" | "execute-payment";
@@ -33,6 +34,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
       return setNotice("Enter a numeric allocation ID, valid G… recipient, positive amount in base units and a 64-character hexadecimal reference.");
     if (action !== "request-payment" && !/^[0-9]+$/.test(paymentId))
       return setNotice("Enter a numeric payment ID before approval or execution.");
+    if (!navigator.onLine) return setNotice("Offline: your payment details are preserved. Reconnect before preparing.");
     const payload = action === "request-payment" ? { action, allocationId, recipient, amount, referenceHex } : { action, paymentId };
     setBusy(true); setNotice(undefined);
     try {
@@ -59,6 +61,7 @@ export function PaymentWorkflow({ account, allocationId, mode = "request" }: { a
     if (!draft || !account) return;
     const result = await submitSignedTransaction(await signPreparedTransaction(draft.xdr, account));
     if (result.confirmationState === "failed") throw new Error("Testnet rejected this transaction. The request has not settled.");
+    saveReceipt(result, draft.title);
     setNotice(`Submitted to Testnet (${result.confirmationState}). Proof: ${result.transactionHash}. Check confirmation before treating it as settled.`);
     restoreFocus.current = true;
     setDraft(undefined);

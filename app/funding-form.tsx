@@ -4,6 +4,7 @@ import { useLocale } from "./i18n";
 import { Button, Field, Status } from "./ui";
 import { TransactionReview } from "./transaction-review";
 import { signPreparedTransaction, submitSignedTransaction } from "./wallet";
+import { saveReceipt } from "./receipts";
 const apiUrl = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://127.0.0.1:3000";
 export function FundingForm({ account, allocationId }: { account?: string; allocationId?: string }) {
   const { t } = useLocale();
@@ -20,6 +21,7 @@ export function FundingForm({ account, allocationId }: { account?: string; alloc
     const selectedAllocationId = String(data.get("allocationId") ?? "");
     const amount = String(data.get("amount") ?? "");
     if (!account) return setNotice({ key: "fundingNoWallet", error: true });
+    if (!navigator.onLine) return setNotice({ key: "fundingFail", error: true });
     setPreparing(true); setNotice(undefined);
     try {
       const response = await fetch(apiUrl + "/v1/vault/transactions", { method: "POST", headers: { "content-type": "application/json" },
@@ -35,6 +37,7 @@ export function FundingForm({ account, allocationId }: { account?: string; alloc
   async function sign() {
     if (!draft || !account) return;
     const result = await submitSignedTransaction(await signPreparedTransaction(draft.xdr, account));
+    saveReceipt(result, "Fund allocation");
     setNotice({ key: "fundingSubmitted", vars: { hash: result.transactionHash }, error: false });
     restoreFocus.current = true;
     setDraft(undefined);

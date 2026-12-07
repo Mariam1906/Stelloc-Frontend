@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "check": "npm run lint && npm run build",
-    "test:a11y": "node scripts/accessibility-audit.mjs"
+    "check": "npm run lint && npm test && npm run build",
+    "test:a11y": "node scripts/accessibility-audit.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
