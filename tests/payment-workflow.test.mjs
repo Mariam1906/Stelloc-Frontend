@@ -2,26 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isStellarAddress, validPositiveInteger, validateAllocation, validatePayment, validatePaymentId, validateDecisionNote } from "../app/validation.ts";
 import { prepareTransaction, getPaymentEvents, getTransactionStatus, ApiError, requestJson } from "../app/api-client.ts";
+import { makeStellarAddress } from "./stellar-fixtures.mjs";
 
 // Encode a Stellar StrKey from deterministic bytes. Test fixtures have valid checksums.
-const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function stellarAddress(version, seed) {
-  const bytes = Uint8Array.from([version, ...Array.from({ length: 32 }, (_, i) => (seed + i) % 256)]);
-  let crc = 0;
-  for (const b of bytes) { crc ^= b << 8; for (let i = 0; i < 8; i++) crc = crc & 32768 ? ((crc << 1) ^ 0x1021) & 65535 : (crc << 1) & 65535; }
-  const full = [...bytes, crc & 255, crc >>> 8];
-  let bits = 0, buffer = 0, encoded = "";
-  for (const b of full) {
-    buffer = (buffer << 8) | b; bits += 8;
-    while (bits >= 5) { bits -= 5; encoded += chars[(buffer >>> bits) & 31]; buffer &= (1 << bits) - 1; }
-  }
-  if (bits) encoded += chars[(buffer << (5 - bits)) & 31];
-  return encoded;
-}
-const owner = stellarAddress(48, 1);
-const approver = stellarAddress(48, 2);
-const recipient = stellarAddress(48, 3);
-const token = stellarAddress(16, 4);
+const owner = makeStellarAddress(48, 1);
+const approver = makeStellarAddress(48, 2);
+const recipient = makeStellarAddress(48, 3);
+const token = makeStellarAddress(16, 4);
 const referenceHex = "ab".repeat(32);
 test("Stellar account and contract addresses require valid version and checksum", () => {
   assert.equal(isStellarAddress(owner), true);
