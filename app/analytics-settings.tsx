@@ -1,9 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { analyticsConsent, setAnalyticsConsent } from "./analytics";
 export function AnalyticsSettings() {
-  const [enabled,setEnabled]=useState(false);
-  useEffect(()=>setEnabled(analyticsConsent()),[]);
+  const [enabled,setEnabled]=useState(analyticsConsent);
   function change(value:boolean){setAnalyticsConsent(value);setEnabled(value);}
   return <section aria-labelledby="analytics-title" className="ui-card help-card">
     <h2 id="analytics-title">Optional product analytics</h2>
