@@ -115,7 +115,7 @@ try {
 
   await page.getByRole("link", { name: "Payments", exact: true }).click();
   await page.locator(".workspace-page > label input").fill("1");
-  await page.getByLabel("Allowed recipient account").fill("G" + "C".repeat(55));
+  await page.getByLabel("Allowed recipient account").fill(makeStellarAddress(48, 3));
   await page.getByLabel("Amount (token base units)").fill("10");
   await page.getByLabel("Evidence reference (64 hexadecimal characters)").fill("a".repeat(64));
   const requestPayment = page.getByRole("button", { name: "Check rules and review request" });
