@@ -135,3 +135,22 @@ export async function getPaymentEvents(paymentId: string, options?: RequestOptio
 export async function getAllocationEvents(allocationId: string, options?: RequestOptions): Promise<AuditEvent[]> {
   return parseAudit(await requestJson("/v1/audit/allocations/" + encodeURIComponent(allocationId), "GET", undefined, options));
 }
+
+export type OrganizationRole = "requester" | "approver" | "organization_admin";
+export async function addOrganizationMember(
+  member: { id: string; displayName: string; stellarAddress: string },
+  authorization: NonNullable<RequestOptions["authorization"]>
+): Promise<void> {
+  const body = await requestJson("/v1/organization/members", "POST", member, { authorization });
+  if (!isObject(body) || !isObject(body.member) || body.member.id !== member.id ||
+      body.member.stellarAddress !== member.stellarAddress || body.member.displayName !== member.displayName)
+    throw new ApiError("The backend did not confirm the member record.", undefined, "INVALID_RESPONSE");
+}
+export async function grantOrganizationRole(
+  memberId: string, role: OrganizationRole,
+  authorization: NonNullable<RequestOptions["authorization"]>
+): Promise<void> {
+  const body = await requestJson("/v1/organization/roles", "POST", { memberId, role }, { authorization });
+  if (!isObject(body) || body.granted !== true)
+    throw new ApiError("The backend did not confirm the new role.", undefined, "INVALID_RESPONSE");
+}
